@@ -6,8 +6,15 @@ this Python handler directly on localhost via Mangum so requests hitting
 `api-dev.ohgraffy.com` tunnel cleanly to local FastAPI + local Docker Postgres.
 """
 
-from mangum import Mangum
+import sys
+from pathlib import Path
 
-from main import app
+_BACKEND_DIR = str(Path(__file__).resolve().parent)
+if _BACKEND_DIR not in sys.path:
+    sys.path.insert(0, _BACKEND_DIR)
+
+from mangum import Mangum  # noqa: E402
+
+from main import app  # noqa: E402
 
 handler = Mangum(app, lifespan="auto")

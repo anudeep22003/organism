@@ -52,7 +52,9 @@ if [[ -n "$ENV_FILE" && ! -f "$ENV_FILE" ]]; then
   exit 1
 fi
 
-if [[ -x "./node_modules/.bin/sst" ]]; then
+if [[ -x "./scripts/sst.sh" ]]; then
+  SST_CMD="./scripts/sst.sh"
+elif [[ -x "./node_modules/.bin/sst" ]]; then
   SST_CMD="./node_modules/.bin/sst"
 else
   SST_CMD="bunx sst"
@@ -167,7 +169,7 @@ set_sst_secret "StripeWebhookSecret" "STRIPE_WEBHOOK_SECRET"
 
 echo ""
 echo "SST secret keys now configured for stage '$STAGE':"
-$SST_CMD secret list --stage "$STAGE" | awk '{print "  - " $1}'
+$SST_CMD secret list --stage "$STAGE" | grep -v '^#' | cut -d= -f1 | sed 's/^/  - /'
 
 if [[ "$STAGE" == "prod" && "$SKIP_GITHUB" != "true" ]]; then
   echo ""

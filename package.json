@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "sst dev --stage dev",
-    "deploy:prod": "sst deploy --stage prod",
+    "dev": "./scripts/sst.sh dev --stage dev",
+    "deploy:prod": "./scripts/sst.sh deploy --stage prod",
     "secrets:dev": "./scripts/setup-secrets.sh --stage dev",
     "secrets:prod": "./scripts/setup-secrets.sh --stage prod"
   },

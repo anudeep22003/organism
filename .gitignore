@@ -18,7 +18,9 @@ backend/.env.smoketest
 **/logs.txt
 **/.DS_Store
 
-# SST v3 & root Node/Bun tooling
+# SST v4 & root Node/Bun tooling
 .sst/
-sst-env.d.ts
+.venv
+**/sst-env.d.ts
+**/sst.pyi
 node_modules/
