@@ -6,7 +6,7 @@ Project:  9c10291d-4b0a-4c2f-8deb-417d36a12d7b
 User:     2c2af68f-9315-4bab-8aa3-3b1a581dca8e (v2@sy.com)
 
 These tests hit the actual FastAPI app (via ASGITransport, no server needed)
-and call live external services — OpenAI/instructor for extraction, fal + GCS
+and call live external services — OpenAI/instructor for extraction, fal + S3
 for rendering. NO mocks. NO teardown — rows stay in the DB so you can inspect
 them after the run.
 
@@ -180,7 +180,7 @@ async def test_integration_render_character(
     db: AsyncSession,
 ) -> None:
     """
-    POST /character/{id}/render — render the first character via fal + GCS.
+    POST /character/{id}/render — render the first character via fal + S3.
 
     Uses the first character found in the DB for this story.
 
@@ -435,7 +435,7 @@ async def test_integration_render_panel(
     db: AsyncSession,
 ) -> None:
     """
-    POST /panel/{id}/render — render the first panel via fal + GCS.
+    POST /panel/{id}/render — render the first panel via fal + S3.
 
     Uses the first panel (order_index=0) found in the DB for this story.
 

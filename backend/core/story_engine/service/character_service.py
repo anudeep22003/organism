@@ -37,7 +37,7 @@ from ..storage_keys import character_render_key
 from .image_service import (
     ImageService,
     extract_image_dimensions,
-    get_gcs_upload_service,
+    get_storage_service,
 )
 
 
@@ -503,7 +503,7 @@ class CharacterService:
                 render_response
             )
 
-            # Download fal output bytes — fal URLs expire, we store in GCS for durability
+            # Download fal output bytes — fal URLs expire, we store in S3 for durability
             async with httpx.AsyncClient() as client:
                 resp = await client.get(fal_image_url)
                 resp.raise_for_status()
@@ -524,12 +524,12 @@ class CharacterService:
             # Raises if fal returned malformed bytes — propagates to FAILED edit event.
             width, height = extract_image_dimensions(image_bytes)  # resets seek to 0
 
-            # Upload to GCS
-            gcs_service = get_gcs_upload_service()
+            # Upload to S3
+            storage_service = get_storage_service()
             object_key = character_render_key(
                 user_id, project_id, story_id, character_id, edit_event_id
             )
-            receipt = gcs_service.upload(object_key, image_bytes, content_type)
+            receipt = storage_service.upload(object_key, image_bytes, content_type)
 
             # Create Image row in the image table (Decision 5)
             image_model = ImageModel.create(
@@ -634,8 +634,10 @@ class CharacterService:
                 f"Source image {source_image_id} not found for character {character_id}"
             )
 
-        gcs_service = get_gcs_upload_service()
-        source_signed_url, _ = gcs_service.generate_signed_url(source_image.object_key)
+        storage_service = get_storage_service()
+        source_signed_url, _ = storage_service.generate_signed_url(
+            source_image.object_key
+        )
         image_urls = [source_signed_url]
 
         input_snapshot: dict[str, str] = {"source_image_id": str(source_image_id)}
@@ -646,7 +648,7 @@ class CharacterService:
                 raise NotFoundError(
                     f"Reference image {reference_image_id} not found for character {character_id}"
                 )
-            reference_signed_url, _ = gcs_service.generate_signed_url(
+            reference_signed_url, _ = storage_service.generate_signed_url(
                 reference_image.object_key
             )
             image_urls.append(reference_signed_url)
@@ -695,7 +697,7 @@ class CharacterService:
             object_key = character_render_key(
                 user_id, project_id, story_id, character_id, edit_event_id
             )
-            receipt = gcs_service.upload(object_key, image_bytes, content_type)
+            receipt = storage_service.upload(object_key, image_bytes, content_type)
 
             image_model = ImageModel.create(
                 project_id=project_id,

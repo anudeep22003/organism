@@ -117,7 +117,7 @@ async def test_export_zip_200_correct_files(
 
     jpeg = _minimal_jpeg_bytes()
     with patch(
-        "core.story_engine.service.export_service.GCSUploadService.download_as_bytes",
+        "core.story_engine.service.export_service.S3StorageService.download_as_bytes",
         return_value=jpeg,
     ):
         response = await api_client.get(
@@ -244,7 +244,7 @@ async def test_export_instagram_200_correct_files(
 
     jpeg = _minimal_jpeg_bytes()
     with patch(
-        "core.story_engine.service.export_service.GCSUploadService.download_as_bytes",
+        "core.story_engine.service.export_service.S3StorageService.download_as_bytes",
         return_value=jpeg,
     ):
         response = await api_client.get(
@@ -276,7 +276,7 @@ async def test_export_instagram_images_are_1080x1080(
 
     jpeg = _minimal_jpeg_bytes()
     with patch(
-        "core.story_engine.service.export_service.GCSUploadService.download_as_bytes",
+        "core.story_engine.service.export_service.S3StorageService.download_as_bytes",
         return_value=jpeg,
     ):
         response = await api_client.get(
@@ -310,7 +310,7 @@ async def test_export_instagram_captions_txt_has_n_lines(
 
     jpeg = _minimal_jpeg_bytes()
     with patch(
-        "core.story_engine.service.export_service.GCSUploadService.download_as_bytes",
+        "core.story_engine.service.export_service.S3StorageService.download_as_bytes",
         return_value=jpeg,
     ):
         response = await api_client.get(
@@ -377,7 +377,7 @@ async def test_export_pdf_200_starts_with_pdf_magic_bytes(
 
     jpeg = _minimal_jpeg_bytes()
     with patch(
-        "core.story_engine.service.export_service.GCSUploadService.download_as_bytes",
+        "core.story_engine.service.export_service.S3StorageService.download_as_bytes",
         return_value=jpeg,
     ):
         response = await api_client.get(
@@ -517,7 +517,7 @@ async def test_export_zip_with_dialogue_bar_images_are_taller(
     # Use a 100×100 source JPEG
     jpeg = _make_jpeg(100, 100)
     with patch(
-        "core.story_engine.service.export_service.GCSUploadService.download_as_bytes",
+        "core.story_engine.service.export_service.S3StorageService.download_as_bytes",
         return_value=jpeg,
     ):
         response = await api_client.get(
@@ -548,7 +548,7 @@ async def test_export_instagram_with_dialogue_bar_still_1080x1080(
 
     jpeg = _make_jpeg(100, 100)
     with patch(
-        "core.story_engine.service.export_service.GCSUploadService.download_as_bytes",
+        "core.story_engine.service.export_service.S3StorageService.download_as_bytes",
         return_value=jpeg,
     ):
         response = await api_client.get(

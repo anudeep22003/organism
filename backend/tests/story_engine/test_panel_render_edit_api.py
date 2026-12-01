@@ -1,7 +1,7 @@
 """
 Tests for POST .../panel/{panel_id}/render/edit.
 
-Test invariants (fixture-backed, no fal/GCS):
+Test invariants (fixture-backed, no fal/S3):
   1. Returns 401 when no Authorization header is provided.
   2. Returns 404 when the panel ID does not exist.
   3. Returns 404 when the story ID does not exist.
@@ -242,19 +242,19 @@ async def test_render_panel_edit_includes_character_renders_in_fal_call(
         captured_fal_args.update(kwargs)
         return mock_fal_response
 
-    # GCSUploadService is accessed via get_gcs_upload_service() — mock the
+    # S3StorageService is accessed via get_storage_service() — mock the
     # returned instance so generate_signed_url and upload are both controlled.
-    mock_gcs = MagicMock()
-    mock_gcs.generate_signed_url.side_effect = lambda object_key: (
+    mock_storage = MagicMock()
+    mock_storage.generate_signed_url.side_effect = lambda object_key: (
         f"https://signed/{object_key}",
         None,
     )
-    mock_gcs.upload.return_value = mock_receipt
+    mock_storage.upload.return_value = mock_receipt
 
     with (
         patch(
-            "core.story_engine.service.panel_service.get_gcs_upload_service",
-            return_value=mock_gcs,
+            "core.story_engine.service.panel_service.get_storage_service",
+            return_value=mock_storage,
         ),
         patch(
             "core.story_engine.service.panel_service.fal_async_client.subscribe",

@@ -1,7 +1,7 @@
 """
 Tests for POST .../character/{character_id}/render/edit.
 
-Test invariants (fixture-backed, no fal/GCS):
+Test invariants (fixture-backed, no fal/S3):
   1. Returns 401 when no Authorization header is provided.
   2. Returns 404 when the character ID does not exist.
   3. Returns 404 when the story ID does not exist.

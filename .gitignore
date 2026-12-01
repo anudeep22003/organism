@@ -10,8 +10,18 @@ commit_details.txt
 # committed env files like .env.production and .env.development
 .env.local
 .env.*.local
+.env.sst.*
+!.env.sst.example
 backend/.env.local
 backend/.env.smoketest
 **/.agents/**
 **/logs.txt
 **/.DS_Store
+
+# SST v4 & root Node/Bun tooling
+.sst/
+.venv
+**/sst-env.d.ts
+**/sst.pyi
+node_modules/
+supabase/.temp/

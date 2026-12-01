@@ -103,7 +103,7 @@ async def test_upload_panel_reference_image_201(
     receipt = _mock_receipt(panel.id, user.id)
 
     with patch(
-        "core.story_engine.service.image_service.GCSUploadService.upload",
+        "core.story_engine.service.image_service.S3StorageService.upload",
         return_value=receipt,
     ):
         response = await api_client.post(
@@ -146,7 +146,7 @@ async def test_upload_panel_reference_image_creates_edit_event(
     receipt = _mock_receipt(panel.id, user.id)
 
     with patch(
-        "core.story_engine.service.image_service.GCSUploadService.upload",
+        "core.story_engine.service.image_service.S3StorageService.upload",
         return_value=receipt,
     ):
         response = await api_client.post(
@@ -179,7 +179,7 @@ async def test_upload_panel_reference_image_404_bad_panel(
 ) -> None:
     """404 when the panel does not exist."""
     with patch(
-        "core.story_engine.service.image_service.GCSUploadService.upload",
+        "core.story_engine.service.image_service.S3StorageService.upload",
     ):
         response = await api_client.post(
             _upload_url(project.id, story.id, uuid.uuid4()),

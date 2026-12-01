@@ -29,9 +29,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 # Load .env.local before any core imports — config.py raises on import
-# if the required env vars are not present.
+# if the required env vars are not present. override=False allows explicit
+# shell env vars (e.g. DATABASE_URL in CI or isolated test DBs) to win.
 load_dotenv(
-    dotenv_path=os.path.join(os.path.dirname(__file__), "../.env.local"), override=True
+    dotenv_path=os.path.join(os.path.dirname(__file__), "../.env.local"), override=False
 )
 os.environ.setdefault(
     "STRIPE_CUSTOMER_PORTAL_URL",
