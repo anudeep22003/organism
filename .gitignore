@@ -25,3 +25,6 @@ backend/.env.smoketest
 **/sst.pyi
 node_modules/
 supabase/.temp/
+
+# Legacy local GCP key files (kept untracked while GCP resources remain)
+infra/keys/*.json
