@@ -10,15 +10,18 @@ from loguru import logger
 def setup_logging(
     level: str = "INFO", json_format: bool = True, log_file: Optional[str] = None
 ) -> None:
-    """Configure loguru for local development and Google Cloud Run."""
+    """Configure loguru for local development and AWS Lambda / CloudWatch Logs."""
     # Remove default handler
     logger.remove()
 
-    # Check if running in Cloud Run
-    is_cloud_run = os.getenv("K_SERVICE") is not None
+    # Check if running in AWS Lambda or production runtime
+    is_cloud_runtime = (
+        os.getenv("AWS_LAMBDA_FUNCTION_NAME") is not None
+        or os.getenv("ENV") == "production"
+    )
 
-    if is_cloud_run:
-        # Cloud Run: structured JSON logging to stdout.
+    if is_cloud_runtime:
+        # AWS Lambda / CloudWatch: structured JSON logging to stdout.
         #
         # The sink must be a callable that accepts a Loguru message object
         # and writes it directly. Do NOT use format= with a callable — Loguru

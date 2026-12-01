@@ -252,7 +252,7 @@ async def render_panel(
     user_id: Annotated[uuid.UUID, Depends(get_current_user_id)],
     service: Annotated[PanelService, Depends(get_panel_service)],
 ) -> PanelRenderReferencesSchema:
-    """Render a panel image via fal and store in GCS.
+    """Render a panel image via fal and store in S3.
 
     Returns the full panel payload including the new canonical render and
     reference images — mirrors render_character which returns the full

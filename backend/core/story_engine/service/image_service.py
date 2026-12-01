@@ -4,13 +4,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 from io import BytesIO
-from pathlib import Path
 from typing import BinaryIO
 
-import google.auth
-from google.auth.transport.requests import Request
-from google.cloud.storage import Client  # type: ignore[import-untyped]
-from google.oauth2 import service_account
+import boto3
+from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
 from loguru import logger
 from PIL import Image as PILImage
 from PIL import ImageOps
@@ -46,7 +44,7 @@ def extract_image_dimensions(image_bytes: BytesIO) -> tuple[int, int]:
 
     Only the image header is read (lazy open) — no full pixel decode.
     Resets the stream position to 0 after reading so the caller can
-    pass the same BytesIO straight to GCS upload.
+    pass the same BytesIO straight to S3 upload.
 
     Raises PIL.UnidentifiedImageError (or similar) if the bytes are not
     a valid image — callers should let this propagate so the edit event
@@ -77,7 +75,7 @@ class ImageService:
     def __init__(self, db: AsyncSession, repository: Repository):
         self.db = db
         self.repository = repository
-        self.gcs_upload_service = get_gcs_upload_service()
+        self.storage_service = get_storage_service()
         self.image_processor = ImageProcessor()
 
     async def _upload_reference_image_core(
@@ -90,10 +88,10 @@ class ImageService:
         key_builder: Callable[[uuid.UUID], str],
         image_byte_stream: BinaryIO,
     ) -> ImageModel:
-        """Generic reference-image upload: process bytes, upload to GCS, persist Image row.
+        """Generic reference-image upload: process bytes, upload to S3, persist Image row.
 
         key_builder receives the edit_event_id once it exists and returns the
-        GCS object key — this ensures every reference image key is traceable
+        S3 object key — this ensures every reference image key is traceable
         to its edit event, consistent with render key behaviour.
         """
         edit_event = EditEvent.create_edit_event(
@@ -113,7 +111,7 @@ class ImageService:
 
         image_models_to_create: list[ImageModel] = []
         for processed_image in processed_images:
-            storage_receipt = self.gcs_upload_service.upload(
+            storage_receipt = self.storage_service.upload(
                 object_storage_key,
                 processed_image.image_bytes,
                 processed_image.content_type,
@@ -210,7 +208,7 @@ class ImageService:
         image = await self.repository.image.get_image(image_id)
         if image is None or image.user_id != user_id:
             raise NotFoundError(f"Image {image_id} not found")
-        url, expires_at = self.gcs_upload_service.generate_signed_url(image.object_key)
+        url, expires_at = self.storage_service.generate_signed_url(image.object_key)
         return url, expires_at
 
     async def _get_authorized_character(
@@ -275,89 +273,65 @@ class ImageProcessor:
         )
 
 
-class GCSUploadService:
+class S3StorageService:
     def __init__(self) -> None:
-        # Local dev is configured via settings.google_application_credentials, which
-        # points at a service-account key file. Load that explicitly so local signed
-        # URL generation does not depend on ambient ADC state or gcloud user creds.
-        #
-        # Production leaves that setting empty. In that case we fall back to ADC so
-        # Cloud Run uses the attached service account from the metadata server.
-        if settings.google_application_credentials:
-            credentials_path = Path(settings.google_application_credentials)
-            self.credentials = service_account.Credentials.from_service_account_file(
-                filename=str(credentials_path)
-            )
-            project_id = self.credentials.project_id
-        else:
-            # Cloud Run ADC provides tokens, not a local private key. Signed URL
-            # generation therefore uses IAM-based signing (signBlob) — the SA needs
-            # roles/iam.serviceAccountTokenCreator on itself (set in infra/iam.py).
-            self.credentials, project_id = google.auth.default()
-        self.client = Client(
-            project=settings.gcp_project_id or project_id,
-            credentials=self.credentials,
+        self.bucket_name = settings.aws_s3_bucket
+        self.region_name = settings.aws_region
+        # Use the explicit regional S3 endpoint + virtual-hosted SigV4 addressing
+        # so presigned URLs resolve directly to the bucket's region without S3's
+        # initial global-endpoint 307 redirect window.
+        self.client = boto3.client(
+            "s3",
+            region_name=self.region_name,
+            endpoint_url=f"https://s3.{self.region_name}.amazonaws.com",
+            config=Config(
+                signature_version="s3v4",
+                s3={"addressing_style": "virtual"},
+                retries={"total_max_attempts": 3, "mode": "standard"},
+            ),
         )
-        self.bucket = self.client.bucket(settings.gcp_storage_bucket)
 
     def upload(
         self, object_key: str, file_object: BinaryIO, content_type: ImageContentType
     ) -> StorageReceipt:
         try:
-            blob = self.bucket.blob(object_key)
-            blob.upload_from_file(file_object, content_type=content_type)
-            return StorageReceipt(
-                object_key=object_key, bucket=settings.gcp_storage_bucket
+            self.client.upload_fileobj(
+                file_object,
+                self.bucket_name,
+                object_key,
+                ExtraArgs={"ContentType": content_type.value},
             )
-        except Exception as e:
-            logger.error(f"Failed to upload image to bucket: {object_key}, {e}")
+            return StorageReceipt(object_key=object_key, bucket=self.bucket_name)
+        except (ClientError, BotoCoreError) as e:
+            logger.error(f"Failed to upload image to S3 bucket: {object_key}, {e}")
             raise UploadImageError(
-                f"Failed to upload image to bucket: {object_key}, {e}"
+                f"Failed to upload image to S3 bucket: {object_key}, {e}"
             ) from e
 
     def download_as_bytes(self, object_key: str) -> bytes:
-        """Download a GCS blob as raw bytes. Synchronous — wrap in asyncio.to_thread."""
-        return self.bucket.blob(object_key).download_as_bytes()  # type: ignore[no-any-return]
+        """Download an S3 object as raw bytes. Synchronous — wrap in asyncio.to_thread."""
+        response = self.client.get_object(Bucket=self.bucket_name, Key=object_key)
+        with response["Body"] as body:
+            return body.read()
 
     def generate_signed_url(self, object_key: str) -> tuple[str, datetime.datetime]:
-        expiry = datetime.timedelta(minutes=SIGNED_URL_EXPIRY_MINUTES)
-        blob = self.bucket.blob(object_key)
-
-        # Locally (ServiceAccountCredentials from JSON key file): credentials
-        # implement google.auth.credentials.Signing, so generate_signed_url()
-        # signs the URL locally with the private key — no extra args needed.
-        #
-        # On Cloud Run (ComputeEngine.Credentials): credentials hold only a
-        # token, not a private key. We must use the IAM signBlob API path by
-        # passing both access_token and service_account_email. The SDK branches
-        # on `if access_token and service_account_email` to call signBlob via
-        # the IAM Credentials API instead of credentials.sign_bytes().
-        # Requires roles/iam.serviceAccountTokenCreator on the SA (iam.py).
-        extra: dict = {}
-        if not hasattr(self.credentials, "sign_bytes"):
-            # Refresh to ensure token and service_account_email are populated.
-            self.credentials.refresh(Request())
-            extra = {
-                "service_account_email": self.credentials.service_account_email,
-                "access_token": self.credentials.token,
-            }
-
-        url = blob.generate_signed_url(
-            expiration=expiry,
-            method="GET",
-            version="v4",
-            **extra,
+        expiry_seconds = SIGNED_URL_EXPIRY_MINUTES * 60
+        url = self.client.generate_presigned_url(
+            "get_object",
+            Params={"Bucket": self.bucket_name, "Key": object_key},
+            ExpiresIn=expiry_seconds,
         )
-        expires_at = datetime.datetime.now(datetime.timezone.utc) + expiry
+        expires_at = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(
+            seconds=expiry_seconds
+        )
         return url, expires_at
 
 
 @lru_cache(maxsize=1)
-def get_gcs_upload_service() -> GCSUploadService:
-    """Return the process-wide GCSUploadService singleton.
+def get_storage_service() -> S3StorageService:
+    """Return the process-wide S3StorageService singleton.
 
-    @lru_cache(maxsize=1) ensures the GCS client and its HTTP connection pool
-    are created exactly once regardless of how many times this is called.
-    Consistent with the _get_session_maker pattern in core/services/database.py.
+    @lru_cache(maxsize=1) ensures the boto3 S3 client and its HTTP connection pool
+    are created once per process and safely shared across threads.
     """
-    return GCSUploadService()
+    return S3StorageService()

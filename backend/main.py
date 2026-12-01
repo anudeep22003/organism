@@ -1,6 +1,5 @@
 from typing import AsyncGenerator
 
-import socketio
 from fastapi import FastAPI, Request, status
 from fastapi.concurrency import asynccontextmanager
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,7 +14,6 @@ from core.infrastructure.database import configure_psycopg_json_dumps
 from core.logging import setup_logging
 from core.payments.exceptions import BillingEntitlementRequiredError
 from core.payments.schemas import BillingEntitlementRequiredResponse
-from core.sockets import register_sio_handlers, sio
 
 
 @asynccontextmanager
@@ -23,10 +21,9 @@ async def lifecycle_manager(app: FastAPI) -> AsyncGenerator[None, None]:
     setup_logging(level="DEBUG", json_format=True)
     logger.info(
         "StoryEngine starting",
-        project=settings.gcp_project_id,
-        region=settings.gcp_region,
+        region=settings.aws_region,
+        bucket=settings.aws_s3_bucket,
     )
-    register_sio_handlers()
     configure_psycopg_json_dumps()
     yield
     logger.info("StoryEngine shutting down")
@@ -92,7 +89,7 @@ async def index() -> dict[str, str]:
     }
 
 
-app = socketio.ASGIApp(sio, fastapi_app)
+app = fastapi_app
 
 
 @fastapi_app.get("/health")

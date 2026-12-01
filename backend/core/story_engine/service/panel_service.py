@@ -41,7 +41,7 @@ from ..storage_keys import panel_render_key
 from .image_service import (
     ImageService,
     extract_image_dimensions,
-    get_gcs_upload_service,
+    get_storage_service,
 )
 
 
@@ -567,7 +567,7 @@ class PanelService:
         """Upload a reference image for a panel.
 
         Delegates to ImageService.upload_panel_reference_image which handles
-        GCS upload, Image row creation, and UPLOAD_REFERENCE_IMAGE audit event.
+        S3 upload, Image row creation, and UPLOAD_REFERENCE_IMAGE audit event.
         """
         return await self.image_service.upload_panel_reference_image(
             user_id=user_id,
@@ -668,13 +668,13 @@ class PanelService:
         story_id: uuid.UUID,
         panel_id: uuid.UUID,
     ) -> tuple[Panel, ImageModel]:
-        """Render a panel image via fal and store in GCS.
+        """Render a panel image via fal and store in S3.
 
         Flow (Decision 16):
           1. Load the panel.
           2. Resolve character_render URLs for each character in the panel.
           3. Call fal with panel prompt + character image_urls.
-          4. Download fal output bytes, upload to GCS.
+          4. Download fal output bytes, upload to S3.
           5. Create Image row (target_id=panel_id, discriminator_key=panel_render).
           6. Create EditEvent(RENDER_PANEL, SUCCEEDED).
           7. Return (panel, image) — mirrors render_character return signature.
@@ -709,7 +709,7 @@ class PanelService:
             character_ids = await self.repository.panel.get_character_ids_for_panel(
                 panel_id
             )
-            gcs_service = get_gcs_upload_service()
+            storage_service = get_storage_service()
             image_urls: list[str] = []
             for character_id in character_ids:
                 character_render = await self.repository.image.get_canonical_render(
@@ -723,7 +723,7 @@ class PanelService:
                     )
                     continue
                 # Build a signed URL for the character render
-                signed_url, _ = gcs_service.generate_signed_url(
+                signed_url, _ = storage_service.generate_signed_url(
                     character_render.object_key
                 )
                 image_urls.append(signed_url)
@@ -738,7 +738,7 @@ class PanelService:
             )
             fal_image_url = self._extract_fal_image_url(fal_response)
 
-            # Download fal bytes and upload to GCS
+            # Download fal bytes and upload to S3
             async with httpx.AsyncClient() as client:
                 resp = await client.get(fal_image_url)
                 resp.raise_for_status()
@@ -761,7 +761,7 @@ class PanelService:
             object_key = panel_render_key(
                 user_id, project_id, story_id, panel_id, edit_event_id
             )
-            receipt = gcs_service.upload(object_key, image_bytes, content_type)
+            receipt = storage_service.upload(object_key, image_bytes, content_type)
 
             # Create Image row
             image_model = ImageModel.create(
@@ -842,8 +842,10 @@ class PanelService:
                 f"Source image {source_image_id} not found for panel {panel_id}"
             )
 
-        gcs_service = get_gcs_upload_service()
-        source_signed_url, _ = gcs_service.generate_signed_url(source_image.object_key)
+        storage_service = get_storage_service()
+        source_signed_url, _ = storage_service.generate_signed_url(
+            source_image.object_key
+        )
 
         # URL order: [source, ...character_renders, optional_reference]
         # Source anchors the edit; character renders enforce consistency;
@@ -866,7 +868,9 @@ class PanelService:
                     f"skipping for panel {panel_id} render/edit"
                 )
                 continue
-            signed_url, _ = gcs_service.generate_signed_url(character_render.object_key)
+            signed_url, _ = storage_service.generate_signed_url(
+                character_render.object_key
+            )
             image_urls.append(signed_url)
             character_render_ids.append(str(character_render.id))
 
@@ -881,7 +885,7 @@ class PanelService:
                 raise NotFoundError(
                     f"Reference image {reference_image_id} not found for panel {panel_id}"
                 )
-            reference_signed_url, _ = gcs_service.generate_signed_url(
+            reference_signed_url, _ = storage_service.generate_signed_url(
                 reference_image.object_key
             )
             image_urls.append(reference_signed_url)
@@ -928,7 +932,7 @@ class PanelService:
             object_key = panel_render_key(
                 user_id, project_id, story_id, panel_id, edit_event_id
             )
-            receipt = gcs_service.upload(object_key, image_bytes, content_type)
+            receipt = storage_service.upload(object_key, image_bytes, content_type)
 
             image_model = ImageModel.create(
                 project_id=project_id,

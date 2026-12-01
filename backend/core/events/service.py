@@ -1,4 +1,3 @@
-import asyncio
 import uuid
 
 from loguru import logger
@@ -35,19 +34,6 @@ class EventService:
         return event_model.id
 
 
-def _log_dispatch_result(event_id: uuid.UUID, task: "asyncio.Task[None]") -> None:
-    if task.cancelled():
-        logger.warning("Event handling cancelled: {}", event_id)
-        return
-
-    exception = task.exception()
-    if exception is not None:
-        logger.error("Event handling failed for {}: {}", event_id, exception)
-        return
-
-    logger.debug("Event handled: {}", event_id)
-
-
 async def emit_event(*, event: EmitEventSchema) -> None:
     async with get_async_session_maker()() as db_session:
         event_service = EventService(db_session=db_session)
@@ -56,6 +42,8 @@ async def emit_event(*, event: EmitEventSchema) -> None:
 
     # Dispatch runs after the event row is committed so the handler always starts
     # from durable state, not request-scoped ORM objects.
+    # Await inline so AWS Lambda does not freeze the execution environment before
+    # dispatch finishes. EventDispatcher catches all handler errors internally.
     dispatcher = EventDispatcher()
-    task = asyncio.create_task(dispatcher.dispatch_event_for_handling(event_id))
-    task.add_done_callback(lambda task: _log_dispatch_result(event_id, task))
+    await dispatcher.dispatch_event_for_handling(event_id)
+    logger.debug("Event handled: {}", event_id)

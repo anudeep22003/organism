@@ -1,12 +1,28 @@
 import json
+import os
 from decimal import Decimal
 from functools import lru_cache
 from typing import AsyncGenerator
 
 from psycopg.types.json import set_json_dumps
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from core.config import settings
+
+
+def _uses_external_pooler(url: str) -> bool:
+    """Return True when running in Lambda or through Supabase's PgBouncer pooler.
+
+    Lambda sandboxes should not hold idle SQLAlchemy connection pools, and
+    PgBouncer transaction pooling (port 6543) requires disabling server-side
+    prepared statements via prepare_threshold=None.
+    """
+    return (
+        os.getenv("AWS_LAMBDA_FUNCTION_NAME") is not None
+        or ":6543/" in url
+        or "pooler.supabase.com" in url
+    )
 
 
 @lru_cache(maxsize=1)
@@ -22,7 +38,15 @@ def get_async_session_maker() -> "async_sessionmaker[AsyncSession]":
     trigger core.config imports, which means alembic can safely import app models
     (which transitively import this module) without needing API keys.
     """
-    engine = create_async_engine(settings.database_url, echo=False)
+    if _uses_external_pooler(settings.database_url):
+        engine = create_async_engine(
+            settings.database_url,
+            echo=False,
+            poolclass=NullPool,
+            connect_args={"prepare_threshold": None},
+        )
+    else:
+        engine = create_async_engine(settings.database_url, echo=False)
     return async_sessionmaker(bind=engine, expire_on_commit=False)
 
 

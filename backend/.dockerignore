@@ -4,16 +4,23 @@
 # that venv with the local macOS/arm64 one, breaking all binaries.
 .venv
 
-# Test files — not needed in the production image
+# Test & lint caches — not needed in the production image
 tests/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
 # Local env files — secrets must never be baked into the image
 .env*
 
-# Editor and OS noise
+# Editor, logs, and OS noise
 .DS_Store
 .vscode/
+.idea/
+.agents/
+.notes/
+logs.txt
+.log
 __pycache__/
 *.pyc
 *.pyo

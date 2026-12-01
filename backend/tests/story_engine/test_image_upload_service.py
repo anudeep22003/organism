@@ -1,27 +1,26 @@
 """
-Integration tests for ImageUploadService.upload_reference_image.
+Integration tests for ImageService.upload_character_reference_image.
 
-Both tests are real end-to-end: real DB, real GCS bucket, real image processing.
-Fixtures (user → project → story → character) are created fresh per test and
+Both tests are real end-to-end: real DB, real S3 bucket, real image processing.
+Fixtures (user -> project -> story -> character) are created fresh per test and
 torn down automatically via ON DELETE CASCADE from the user delete in conftest.py.
 
 Manual setup before running:
-1. Ensure .env.local has valid DATABASE_URL and GCP credentials.
-2. Ensure GCP_STORAGE_BUCKET is accessible with your active credentials.
+1. Ensure .env.local has valid DATABASE_URL and AWS credentials/profile.
+2. Ensure AWS_S3_BUCKET is accessible with your active credentials.
 3. Run with: pytest -m "manual and integration" tests/story_engine/test_image_upload_service.py
 
-Set DELETE_TEST_UPLOADS_AFTER_TEST = True to also clean GCS objects after each test.
-The GCS cleanup deletes everything under the test user's prefix — no orphaned folders.
+Set DELETE_TEST_UPLOADS_AFTER_TEST = True to also clean S3 objects after each test.
+The S3 cleanup deletes everything under the test user's prefix — no orphaned folders.
 """
 
 import os
 from datetime import datetime, timezone
 from io import BytesIO
 
+import boto3
 import httpx
 import pytest
-from google.cloud.storage import Client  # type: ignore[import-untyped]
-from google.cloud.storage.bucket import Bucket  # type: ignore[import-untyped]
 from httpx import AsyncClient
 from PIL import Image
 from sqlalchemy import select
@@ -65,15 +64,20 @@ def _build_test_jpeg_stream() -> BytesIO:
     return buffer
 
 
-def _gcs_bucket() -> "Bucket":
-    return Client(project=settings.gcp_project_id).bucket(settings.gcp_storage_bucket)
+def _s3_client():  # type: ignore[no-untyped-def]
+    return boto3.client("s3", region_name=settings.aws_region)
 
 
-def _delete_gcs_prefix(user: User) -> None:
-    """Delete all GCS objects under this test user's prefix."""
-    bucket = _gcs_bucket()
-    for blob in bucket.list_blobs(prefix=f"{user.id}/"):
-        blob.delete()
+def _delete_s3_prefix(user: User) -> None:
+    """Delete all S3 objects under this test user's prefix."""
+    client = _s3_client()
+    paginator = client.get_paginator("list_objects_v2")
+    for page in paginator.paginate(Bucket=settings.aws_s3_bucket, Prefix=f"{user.id}/"):
+        objects = [{"Key": obj["Key"]} for obj in page.get("Contents", [])]
+        if objects:
+            client.delete_objects(
+                Bucket=settings.aws_s3_bucket, Delete={"Objects": objects}
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -91,7 +95,7 @@ async def test_upload_reference_image_via_service(
     story: Story,
     character: Character,
 ) -> None:
-    """Calling ImageUploadService directly writes one image row and one blob."""
+    """Calling ImageService directly writes one image row and one S3 object."""
     repo = Repository(db_session)
     service = ImageService(db=db_session, repository=repo)
 
@@ -116,15 +120,9 @@ async def test_upload_reference_image_via_service(
     image = images[0]
     assert image.discriminator_key == ImageDiscriminatorKey.CHARACTER_REFERENCE
     assert image.object_key.startswith(
-        f"{user.id}/character/{character.slug}/references/"
+        f"{user.id}/{project.id}/{story.id}/character/{character.slug}/references/"
     )
-    assert image.bucket == settings.gcp_storage_bucket
-    assert image.width > 0
-
-    assert image.object_key.startswith(
-        f"{user.id}/character/{character.slug}/references/"
-    )
-    assert image.bucket == settings.gcp_storage_bucket
+    assert image.bucket == settings.aws_s3_bucket
     assert image.width > 0
     assert image.height > 0
     assert image.size_bytes > 0
@@ -144,15 +142,12 @@ async def test_upload_reference_image_via_service(
     assert event is not None
     assert event.status == EditEventStatus.SUCCEEDED
 
-    # --- GCS: blob exists ---
-    blob = _gcs_bucket().blob(image.object_key)
-    assert blob.exists()
-    blob.reload()
-    assert blob.size is not None
-    assert blob.size > 0
+    # --- S3: object exists ---
+    head = _s3_client().head_object(Bucket=settings.aws_s3_bucket, Key=image.object_key)
+    assert head["ContentLength"] > 0
 
     if DELETE_TEST_UPLOADS_AFTER_TEST:
-        _delete_gcs_prefix(user)
+        _delete_s3_prefix(user)
 
 
 @pytest.mark.manual
@@ -199,14 +194,14 @@ async def test_get_signed_url_via_endpoint(
     expires_at = datetime.fromisoformat(body["expiresAt"])
     assert expires_at > datetime.now(timezone.utc)
 
-    # URL is actually accessible — GCS returns 200 for the image
+    # URL is actually accessible — S3 returns 200 for the image
     async with httpx.AsyncClient() as client:
         image_response = await client.get(body["url"])
     assert image_response.status_code == 200
     assert "image" in image_response.headers.get("content-type", "")
 
     if DELETE_TEST_UPLOADS_AFTER_TEST:
-        _delete_gcs_prefix(user)
+        _delete_s3_prefix(user)
 
 
 @pytest.mark.manual
@@ -256,4 +251,4 @@ async def test_get_character_reference_images_via_endpoint(
     assert item["sizeBytes"] > 0
 
     if DELETE_TEST_UPLOADS_AFTER_TEST:
-        _delete_gcs_prefix(user)
+        _delete_s3_prefix(user)

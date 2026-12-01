@@ -1,5 +1,7 @@
 import os
+from collections.abc import MutableMapping
 from logging.config import fileConfig
+from typing import Literal
 
 from dotenv import load_dotenv
 from sqlalchemy import engine_from_config, pool
@@ -49,6 +51,30 @@ if config.config_file_name is not None:
 # Metadata for autogenerate — includes all registered ORM models.
 target_metadata = ORMBase.metadata
 
+# Only manage application schemas so Alembic ignores Supabase-managed schemas
+# (auth, storage, realtime, vault, extensions, pgbouncer, etc.).
+MANAGED_SCHEMAS: frozenset[str | None] = frozenset({None, "public", "stripe"})
+
+
+def include_name(
+    name: str | None,
+    type_: Literal[
+        "schema",
+        "table",
+        "column",
+        "index",
+        "unique_constraint",
+        "foreign_key_constraint",
+    ],
+    parent_names: MutableMapping[
+        Literal["schema_name", "table_name", "schema_qualified_table_name"],
+        str | None,
+    ],
+) -> bool:
+    if type_ == "schema":
+        return name in MANAGED_SCHEMAS
+    return True
+
 
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode.
@@ -63,6 +89,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         include_schemas=True,
+        include_name=include_name,
     )
 
     with context.begin_transaction():
@@ -82,7 +109,10 @@ def run_migrations_online() -> None:
 
     with connectable.connect() as connection:
         context.configure(
-            connection=connection, target_metadata=target_metadata, include_schemas=True
+            connection=connection,
+            target_metadata=target_metadata,
+            include_schemas=True,
+            include_name=include_name,
         )
 
         with context.begin_transaction():

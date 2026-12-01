@@ -10,7 +10,7 @@ from ..exceptions import ExportError
 from ..models.image import Image as ImageModel
 from ..models.panel import Panel
 from ..repository import Repository
-from .image_service import GCSUploadService, get_gcs_upload_service
+from .image_service import S3StorageService, get_storage_service
 from .panel_service import PanelService
 
 _FONT_PATH = (
@@ -193,12 +193,12 @@ class ExportService:
         self,
         db_session: AsyncSession,
         panel_service: PanelService | None = None,
-        gcs_service: GCSUploadService | None = None,
+        storage_service: S3StorageService | None = None,
     ):
         self.db = db_session
         self.repository = Repository(db_session)
         self.panel_service = panel_service or PanelService(db_session)
-        self.gcs_service = gcs_service or get_gcs_upload_service()
+        self.storage_service = storage_service or get_storage_service()
 
     async def _get_panels_for_export(
         self, project_id: uuid.UUID, story_id: uuid.UUID
@@ -224,7 +224,7 @@ class ExportService:
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for i, (panel, image) in enumerate(pairs, start=1):
                 img_bytes = await asyncio.to_thread(
-                    self.gcs_service.download_as_bytes, image.object_key
+                    self.storage_service.download_as_bytes, image.object_key
                 )
                 composed = await asyncio.to_thread(
                     _compose_panel_image,
@@ -242,7 +242,7 @@ class ExportService:
             await asyncio.gather(
                 *[
                     asyncio.to_thread(
-                        self.gcs_service.download_as_bytes, image.object_key
+                        self.storage_service.download_as_bytes, image.object_key
                     )
                     for _, image in pairs
                 ]
@@ -272,7 +272,7 @@ class ExportService:
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for i, (panel, image) in enumerate(pairs, start=1):
                 raw = await asyncio.to_thread(
-                    self.gcs_service.download_as_bytes, image.object_key
+                    self.storage_service.download_as_bytes, image.object_key
                 )
                 composed = await asyncio.to_thread(
                     _compose_panel_image,
