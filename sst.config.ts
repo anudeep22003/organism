@@ -98,6 +98,44 @@ export default $config({
       python: {
         container: !$dev,
       },
+      hook: !$dev
+        ? {
+            // SST's Python container builder stages only top-level .py files,
+            // pyproject.toml, and Dockerfile into .sst/artifacts/Api-src.
+            // Copy uv.lock, .dockerignore, and backend/core (including runtime
+            // font assets) before docker-build runs so backend/Dockerfile can
+            // execute `uv sync --frozen --no-dev` identically locally and in CI.
+            async postbuild(dir) {
+              const fs = await import("node:fs/promises");
+              const path = await import("node:path");
+              const backendDir = path.resolve(dir, "..", "..", "..", "backend");
+              await fs.copyFile(
+                path.join(backendDir, "uv.lock"),
+                path.join(dir, "uv.lock"),
+              );
+              await fs.copyFile(
+                path.join(backendDir, ".dockerignore"),
+                path.join(dir, ".dockerignore"),
+              );
+              await fs.cp(
+                path.join(backendDir, "core"),
+                path.join(dir, "core"),
+                {
+                  recursive: true,
+                  filter: (src) => {
+                    const base = path.basename(src);
+                    return (
+                      base !== "__pycache__" &&
+                      base !== ".DS_Store" &&
+                      !base.endsWith(".pyc") &&
+                      !base.endsWith(".pyo")
+                    );
+                  },
+                },
+              );
+            },
+          }
+        : undefined,
       url: {
         cors: false, // FastAPI CORSMiddleware owns CORS headers exclusively
       },
