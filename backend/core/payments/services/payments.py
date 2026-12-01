@@ -219,6 +219,7 @@ class PaymentsService:
             line_items=[{"price": price_id, "quantity": 1}],
             mode=CheckoutSessionMode.SUBSCRIPTION.value,
             # mode=CheckoutSessionMode.PAYMENT.value,
+            allow_promotion_codes=True,
             success_url=self._checkout_success_url(return_path=return_path),
         )
         options = RequestOptions(
