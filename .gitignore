@@ -10,8 +10,15 @@ commit_details.txt
 # committed env files like .env.production and .env.development
 .env.local
 .env.*.local
+.env.sst.*
+!.env.sst.example
 backend/.env.local
 backend/.env.smoketest
 **/.agents/**
 **/logs.txt
 **/.DS_Store
+
+# SST v3 & root Node/Bun tooling
+.sst/
+sst-env.d.ts
+node_modules/

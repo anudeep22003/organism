@@ -1,0 +1,14 @@
+{
+  "name": "ohgraffy",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "sst dev --stage dev",
+    "deploy:prod": "sst deploy --stage prod",
+    "secrets:dev": "./scripts/setup-secrets.sh --stage dev",
+    "secrets:prod": "./scripts/setup-secrets.sh --stage prod"
+  },
+  "devDependencies": {
+    "sst": "latest"
+  }
+}
