@@ -341,6 +341,7 @@ async def test_create_checkout_session_uses_plan_id_to_resolve_stripe_price(
     assert params["customer"] == stripe_customer.stripe_customer_id
     assert params["line_items"] == [{"price": plan.stripe_price_id, "quantity": 1}]
     assert params["mode"] == "subscription"
+    assert params["allow_promotion_codes"] is True
     assert params["success_url"].endswith("/payments/success?returnPath=%2Fstory%2F123")
 
 
